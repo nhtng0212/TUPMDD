@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Nền tròn xanh lá đậm -->
+    <path
+        android:fillColor="#1B5E20"
+        android:pathData="M54,54m-48,0a48,48 0,1 1,96 0a48,48 0,1 1,-96 0"/>
+    <!-- Ký hiệu C++ (Chữ C) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 45.5,35 c -8.5,0 -15,6.5 -15,15 c 0,8.5 6.5,15 15,15 c 5,0 9.5,-2.5 12.5,-6.5 l -6.5,-4.5 c -1.5,2 -4,3 -6,3 c -4,0 -7,-3 -7,-7 c 0,-4 3,-7 7,-7 c 2,0 4.5,1 6,3 l 6.5,-4.5 C 55,37.5 50.5,35 45.5,35 Z"/>
+    <!-- Dấu + thứ nhất -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 62,45 h 4 v 4 h 4 v 4 h -4 v 4 h -4 v -4 h -4 v -4 h 4 z"/>
+    <!-- Dấu + thứ hai -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 75,45 h 4 v 4 h 4 v 4 h -4 v 4 h -4 v -4 h -4 v -4 h 4 z"/>
+</vector>

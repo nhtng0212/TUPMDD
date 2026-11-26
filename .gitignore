@@ -1,0 +1,16 @@
+# Build outputs
+**/build/
+**/.cxx/
+.gradle/
+.idea/
+local.properties
+*.iml
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+bin/
+gen/
+out/
+.DS_Store
