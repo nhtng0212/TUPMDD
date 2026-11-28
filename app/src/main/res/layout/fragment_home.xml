@@ -31,20 +31,20 @@
                     android:id="@+id/tvTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:letterSpacing="0.03"
                     android:text="CRYPTOVAULT NATIVE"
                     android:textColor="@color/vault_text_primary"
                     android:textSize="22sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.03" />
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvSubtitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="C++17 JNI/NDK • Zero-Copy DirectBuffer • Multi-Thread"
+                    android:text="ChaCha20 RFC 8439 • DirectBuffer Zero-Copy • ARM NEON SIMD"
                     android:textColor="@color/vault_accent"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
 
             <com.google.android.material.card.MaterialCardView
@@ -62,7 +62,7 @@
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="4dp"
-                    android:text="NDK C++ -O3"
+                    android:text="NDK C++17 -O3"
                     android:textColor="@color/vault_accent"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -73,7 +73,7 @@
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="12dp"
             app:cardBackgroundColor="@color/vault_surface"
             app:cardCornerRadius="14dp"
             app:cardElevation="0dp"
@@ -84,7 +84,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -103,7 +103,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
                         android:layout_weight="1"
-                        android:text="TRẠNG THÁI ANTI-REVERSE &amp; PHẦN CỨNG"
+                        android:text="TRẠNG THÁI ANTI-REVERSE 4 TẦNG &amp; SIMD"
                         android:textColor="@color/vault_text_secondary"
                         android:textSize="11sp"
                         android:textStyle="bold" />
@@ -122,10 +122,10 @@
                     android:id="@+id/tvHardwareInfo"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="JNI RegisterNatives • Symbol Hidden • Anti-Debug/Frida Active"
+                    android:layout_marginTop="4dp"
+                    android:text="RegisterNatives • TracerPid/Maps/TaskComm/PortCheck Active"
                     android:textColor="@color/vault_text_primary"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -134,7 +134,7 @@
             android:id="@+id/cardInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="12dp"
             app:cardBackgroundColor="@color/vault_surface"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
@@ -145,13 +145,13 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="14dp">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSelectFile"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"
-                    android:layout_height="54dp"
+                    android:layout_height="50dp"
                     android:text="CHỌN FILE DỮ LIỆU LỚN"
                     android:textColor="@color/vault_accent"
                     android:textStyle="bold"
@@ -165,7 +165,7 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="8dp"
                     android:background="@color/vault_terminal_bg"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
@@ -200,19 +200,65 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Dung lượng: -- • Chế độ: FileChannel -> DirectByteBuffer"
+                            android:text="Dung lượng: -- • 100% FileChannel -> DirectByteBuffer"
                             android:textColor="@color/vault_text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
                 </LinearLayout>
+
+                <!-- CHỌN CẤU HÌNH THÍ NGHIỆM TÁCH BIẾN (ABLATION STUDY A, C, D) -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="CHẾ ĐỘ THỰC THI C++ (THÍ NGHIỆM ĐỐI CHỨNG A, C, D):"
+                    android:textColor="@color/vault_text_secondary"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <RadioGroup
+                    android:id="@+id/rgNativeMode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical">
+
+                    <RadioButton
+                        android:id="@+id/rbNativeMultiSimd"
+                        android:layout_width="match_parent"
+                        android:layout_height="34dp"
+                        android:buttonTint="@color/vault_accent"
+                        android:checked="true"
+                        android:text="[TN-C] Đa luồng std::thread + ARM NEON SIMD (Tối đa)"
+                        android:textColor="@color/vault_text_primary"
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/rbNativeSingleSimd"
+                        android:layout_width="match_parent"
+                        android:layout_height="34dp"
+                        android:buttonTint="@color/vault_accent"
+                        android:text="[TN-D] Đơn luồng (1 Thread) + ARM NEON SIMD"
+                        android:textColor="@color/vault_text_primary"
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/rbNativeSingleScalar"
+                        android:layout_width="match_parent"
+                        android:layout_height="34dp"
+                        android:buttonTint="@color/vault_accent"
+                        android:text="[TN-A] Đơn luồng (1 Thread) + Scalar (Đối chứng 1:1 Java)"
+                        android:textColor="@color/vault_text_primary"
+                        android:textSize="12sp" />
+                </RadioGroup>
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/tilPin"
                     style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:hint="Khóa PIN mã hóa / giải mã"
+                    android:layout_marginTop="8dp"
+                    android:hint="Khóa PIN mã hóa / giải mã (ChaCha20-256)"
                     app:boxBackgroundColor="@color/vault_terminal_bg"
                     app:boxCornerRadiusBottomEnd="12dp"
                     app:boxCornerRadiusBottomStart="12dp"
@@ -236,7 +282,7 @@
                     android:id="@+id/progressIndicator"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:indeterminate="true"
                     android:visibility="gone"
                     app:indicatorColor="@color/vault_accent"
@@ -248,13 +294,13 @@
                     android:id="@+id/llActions"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="12dp"
                     android:orientation="horizontal">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnEncrypt"
                         android:layout_width="0dp"
-                        android:layout_height="54dp"
+                        android:layout_height="50dp"
                         android:layout_marginEnd="6dp"
                         android:layout_weight="1"
                         android:backgroundTint="@color/vault_accent"
@@ -267,7 +313,7 @@
                         android:id="@+id/btnDecrypt"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="0dp"
-                        android:layout_height="54dp"
+                        android:layout_height="50dp"
                         android:layout_marginStart="6dp"
                         android:layout_weight="1"
                         android:backgroundTint="@color/vault_surface_elevated"
@@ -276,6 +322,20 @@
                         android:textStyle="bold"
                         app:cornerRadius="12dp" />
                 </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRunAblationSuite"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="8dp"
+                    android:text="CHẠY TỰ ĐỘNG THÍ NGHIỆM A, C, D, E (ABLATION)"
+                    android:textColor="@color/vault_cyan"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="10dp"
+                    app:strokeColor="@color/vault_cyan"
+                    app:strokeWidth="1dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -283,8 +343,8 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:text="CHỈ SỐ ĐO LƯỜNG HIỆU NĂNG (LIVE PROFILER)"
+            android:layout_marginTop="14dp"
+            android:text="CHỈ SỐ ĐO LƯỜNG HIỆU NĂNG THỰC TẾ (LIVE PROFILER)"
             android:textColor="@color/vault_text_secondary"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -292,7 +352,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:orientation="horizontal">
 
             <!-- Metric 1: Crypto Time -->
@@ -311,7 +371,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="12dp">
+                    android:padding="10dp">
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -328,7 +388,7 @@
                         android:layout_marginTop="4dp"
                         android:text="-- ms"
                         android:textColor="@color/vault_accent"
-                        android:textSize="17sp"
+                        android:textSize="16sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -358,12 +418,12 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="12dp">
+                    android:padding="10dp">
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="TỐC ĐỘ XỬ LÝ"
+                        android:text="THÔNG LƯỢNG"
                         android:textColor="@color/vault_text_secondary"
                         android:textSize="10sp"
                         android:textStyle="bold" />
@@ -375,20 +435,20 @@
                         android:layout_marginTop="4dp"
                         android:text="-- MB/s"
                         android:textColor="@color/vault_cyan"
-                        android:textSize="17sp"
+                        android:textSize="16sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="In-place Multi-Core"
+                        android:text="ChaCha20 In-place"
                         android:textColor="@color/vault_text_secondary"
                         android:textSize="10sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Metric 3: Java Heap Delta -->
+            <!-- Metric 3: Sampled Peak Java Heap Delta -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -404,12 +464,12 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="12dp">
+                    android:padding="10dp">
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="JAVA HEAP RAM"
+                        android:text="PEAK JAVA HEAP"
                         android:textColor="@color/vault_text_secondary"
                         android:textSize="10sp"
                         android:textStyle="bold" />
@@ -419,16 +479,16 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="0.0 MB"
+                        android:text="+0.0 MB"
                         android:textColor="@color/vault_accent"
-                        android:textSize="17sp"
+                        android:textSize="16sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Zero-Copy Native"
+                        android:text="Sampler 2ms Thực tế"
                         android:textColor="@color/vault_text_secondary"
                         android:textSize="10sp" />
                 </LinearLayout>
@@ -440,13 +500,13 @@
             android:id="@+id/rlLogHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp">
+            android:layout_marginTop="14dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_centerVertical="true"
-                android:text="NHẬT KÝ CHI TIẾT (BENCHMARK CONSOLE)"
+                android:text="NHẬT KÝ THỰC NGHIỆM (ABLATION BENCHMARK CONSOLE)"
                 android:textColor="@color/vault_text_secondary"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -465,7 +525,7 @@
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardLog"
             android:layout_width="match_parent"
-            android:layout_height="190dp"
+            android:layout_height="210dp"
             android:layout_marginTop="4dp"
             app:cardBackgroundColor="@color/vault_terminal_bg"
             app:cardCornerRadius="12dp"
@@ -486,7 +546,7 @@
                     android:lineSpacingExtra="3dp"
                     android:text="Sẵn sàng..."
                     android:textColor="@color/vault_accent"
-                    android:textSize="12sp" />
+                    android:textSize="11.5sp" />
             </ScrollView>
         </com.google.android.material.card.MaterialCardView>
 

@@ -1,7 +1,7 @@
 # CryptoVault Local — Tối ưu tốc độ xử lý dữ liệu lớn và chống dịch ngược (Reverse Engineering) ứng dụng di động bằng kiến trúc Native C++ (JNI/NDK)
 
 **Đề tài môn học**: Tối ưu phần mềm di động (Mobile Software Optimization)  
-**Mô hình thực nghiệm**: Hệ thống 2 ứng dụng Android đối chứng độc lập (`:app` Native C++17 NDK vs `:app_java` Pure Java JVM/ART)
+**Mô hình thực nghiệm**: Hệ thống 2 ứng dụng Android đối chứng độc lập (`:app` Native C++17 NDK vs `:app_java` Pure Java JVM/ART) kèm **Bộ Thí nghiệm Đối chứng Tách biến (Ablation Study A, B, C, D, E)**.
 
 ---
 
@@ -13,201 +13,136 @@ Khi xử lý các tệp dữ liệu lớn (Big Data / Large Files từ vài ch�
    - Mọi mảng `byte[]` trong Java đều được cấp phát trên **Managed Java Heap** (vùng nhớ bị giới hạn nghiêm ngặt bởi hệ điều hành Android cho mỗi tiến trình ứng dụng).
    - Quá trình đọc file (`ByteArrayOutputStream`), biến đổi mật mã (`Cipher.doFinal()` hoặc cấp phát mảng kết quả `new byte[length]`) liên tục nhân bản các vùng nhớ hàng trăm MB, kích hoạt **Garbage Collector (GC Pause)** làm khựng giao diện (UI Jank) hoặc gây sập ứng dụng với lỗi **`java.lang.OutOfMemoryError` (OOM)**.
 2. **Giới hạn tốc độ tính toán CPU trên tầng Máy ảo**:
-   - Các vòng lặp xử lý hàng trăm triệu byte trên bytecode Java chịu chi phí kiểm tra biên mảng (`Array Bounds Checking`), thiếu khả năng can thiệp sâu vào bộ lập lịch đa nhân phần cứng và vector hóa tập lệnh SIMD (`ARM NEON`) ở cấp độ thanh ghi CPU.
+   - Các vòng lặp xử lý hàng trăm triệu byte trên bytecode Java chịu chi phí kiểm tra biên mảng (`Array Bounds Checking`), thiếu khả năng can thiệp sâu vào bộ lập lịch đa nhân phần cứng và không thể gọi trực tiếp tập lệnh vector phần cứng 128-bit **ARM NEON SIMD (`<arm_neon.h>`)**.
 3. **Rủi ro bị Dịch ngược hoàn toàn mã nguồn (Reverse Engineering Vulnerability)**:
-   - Tệp thực thi `.dex` (Dalvik Executable) trong gói `.apk` chứa rất nhiều siêu dữ liệu (metadata). Chỉ với công cụ miễn phí như **JADX-GUI**, kẻ tấn công có thể khôi phục gần như **100% mã nguồn Java gốc** chỉ trong vài giây, làm lộ hoàn toàn thuật toán mã hóa, logic sinh khóa và cấu trúc dữ liệu.
+   - Tệp thực thi `.dex` (Dalvik Executable) trong gói `.apk` chứa rất nhiều siêu dữ liệu (metadata). Chỉ với công cụ miễn phí như **JADX-GUI**, kẻ tấn công có thể khôi phục gần như **100% mã nguồn Java gốc** chỉ trong vài giây, làm lộ hoàn toàn thuật toán mã hóa, logic dẫn xuất khóa và cấu trúc dữ liệu.
 
 ### Giải pháp của dự án (`CryptoVault Local`)
 
-Dự án xây dựng một hệ thống **Két sắt mã hóa tệp tin cục bộ (CryptoVault Local)** gồm **2 ứng dụng Android độc lập trong cùng một Workspace** để thực nghiệm, đo lường (Benchmark) và đối chứng trực tiếp:
+Dự án xây dựng một hệ thống **Két sắt mã hóa tệp tin cục bộ (CryptoVault Local)** gồm **2 ứng dụng Android độc lập trong cùng một Workspace** để thực nghiệm, đo lường (Benchmark) và đối chứng khoa học theo phương pháp **Tách biến (Ablation Study)**:
 
 | Tiêu chí so sánh | Module `:app` (Kiến trúc Native C++17 NDK/JNI) | Module `:app_java` (Kiến trúc Pure Java truyền thống) |
 | :--- | :--- | :--- |
 | **Tên ứng dụng** | **CryptoVault Local** (`com.cryptovault.local`) | **CryptoVault Java** (`com.cryptovault.local.java`) |
-| **Giao diện nhận diện** | Cyber Emerald Dark Theme (`NDK C++ -O3`) | Cyber Amber Dark Theme (`JVM / ART`) |
-| **Cơ chế Đọc/Ghi I/O** | **100% Zero-Copy I/O**: `ParcelFileDescriptor` + `FileChannel` đọc/ghi trực tiếp vào `DirectByteBuffer` (ngoài Java Heap). | **Managed Heap Copy**: `InputStream` -> `ByteArrayOutputStream` -> `toByteArray()` trên Java Heap. |
-| **Cơ chế truyền dữ liệu** | **Zero-Copy Pointer**: `env->GetDirectBufferAddress(buffer)` lấy con trỏ vật lý `uint8_t*` và biến đổi **In-place** (ghi đè tại chỗ, tốn `0 byte` RAM phụ). | Truyền tham chiếu mảng `byte[]` và cấp phát mảng mới `new byte[]` cho mỗi bước xử lý. |
-| **Tối ưu hóa CPU** | **Đa luồng phần cứng (`std::thread`)** chia tải trên toàn bộ nhân CPU ARM + Bảng tra khóa `KeySchedule` + Cờ biên dịch **`-O3 -ffast-math -ftree-vectorize -funroll-loops`**. | Đơn luồng trên máy ảo Java (hỗ trợ cả `Stream Cipher 1:1` và `AES-256/CBC/PKCS5Padding`). |
-| **Chống dịch ngược** | Biên dịch ra mã máy `.so` + **`RegisterNatives` (`JNI_OnLoad`)** ẩn tên hàm JNI + **`-fvisibility=hidden`** + Strip symbol (`-s`) + **Mã hóa chuỗi `constexpr` C++17** + **Anti-Debug (`TracerPid`) & Anti-Frida (`/proc/self/maps`)** + **R8/ProGuard**. | Mã bytecode nằm trong `classes.dex`, lộ toàn bộ class `JavaCryptoEngine` khi mở bằng JADX-GUI. |
+| **Giao diện nhận diện** | Cyber Emerald Dark Theme (`NDK C++17 -O3`) | Cyber Amber Dark Theme (`JVM / ART`) |
+| **Thuật toán mật mã** | **ChaCha20 Stream Cipher (Chuẩn quốc tế RFC 8439 - 256-bit ARX)** với KDF 20 vòng trộn trạng thái. | **ChaCha20 (RFC 8439) đồng nhất 100% đến từng bit với C++**, kèm chế độ **AES-256/GCM/NoPadding + PBKDF2-HMAC-SHA256**. |
+| **Cơ chế Đọc/Ghi I/O** | **100% Pure Zero-Copy I/O**: `ParcelFileDescriptor` + `FileChannel` đọc/ghi trực tiếp vào `DirectByteBuffer` (hoàn toàn không có nhánh fallback `byte[]`). | Hỗ trợ cả **Managed Heap Copy** (`ByteArrayOutputStream` -> `byte[]`) và **`FileChannel` -> `DirectByteBuffer`** (phục vụ Thí nghiệm B). |
+| **Kiểm tra an toàn bộ nhớ** | Kiểm tra chặt `GetDirectBufferCapacity(buffer) >= length` ở C++ và dùng `byteBuffer.remaining()` / `limit()` ở Java để chống tràn bộ nhớ (Buffer Overflow). | Kiểm tra biên mảng và giới hạn `DirectByteBuffer` ở tầng Java. |
+| **Tối ưu hóa CPU & SIMD** | Hỗ trợ 3 chế độ tách biến: **(1) 1-Thread Scalar**, **(2) 1-Thread ARM NEON SIMD (`<arm_neon.h>`, `vld1q_u8`, `veorq_u8`, `vst1q_u8`)**, **(3) Multi-Thread (`std::thread`) + ARM NEON SIMD**. | Hỗ trợ 4 chế độ: **(1) `byte[]` In-place 1-Thread**, **(2) `DirectByteBuffer` 1-Thread**, **(3) `byte[]` Copy mảng mới**, **(4) `AES-256-GCM`**. |
+| **Đo lường RAM thực tế** | **`MemoryProfiler` (Sampling Thread 2ms/lần)**: Đo trực tiếp `Peak Java Heap` & `Peak Native Heap` thực tế từ `Runtime` và `Debug.getNativeHeapAllocatedSize()`. | **`MemoryProfiler` (Sampling Thread 2ms/lần)**: Đo trực tiếp `Peak Java Heap` thực tế trong suốt vòng đời chạy, không dùng công thức ước lượng giả định. |
+| **Chống dịch ngược** | Mã máy `.so` + **`RegisterNatives` (`JNI_OnLoad`)** ẩn tên hàm JNI + **`-fvisibility=hidden`** + Strip (`-s`) + **Mã hóa chuỗi `constexpr` C++17** + **4 tầng Anti-Debug/Anti-Frida (`TracerPid`, `/proc/self/maps`, `/proc/self/task/*/comm`, Port `27042`)** + **R8/ProGuard**. | Mã bytecode nằm trong `classes.dex`, lộ toàn bộ class `JavaCryptoEngine` khi mở bằng JADX-GUI. |
 
 ---
 
-## 2. Cấu trúc Thư mục & Hướng dẫn Đọc Code Chi tiết
+## 2. Thiết kế Bộ Thí nghiệm Đối chứng Tách biến (Ablation Study: A, B, C, D, E)
 
-Để nắm vững toàn bộ dự án, bạn hãy đọc code theo **thứ tự từ tầng thấp nhất (C++ NDK) lên tầng giao diện (Java UI)**:
+Để đảm bảo **tính công bằng tuyệt đối về mặt khoa học** (xác định chính xác từng yếu tố đóng góp bao nhiêu % vào mức cải thiện hiệu năng và bộ nhớ), dự án thiết kế **5 Thí nghiệm đối chứng tách biến** có thể chọn chạy từng chế độ hoặc bấm nút **"CHẠY TỰ ĐỘNG THÍ NGHIỆM (ABLATION)"** ngay trên màn hình chính:
+
+| Mã Thí nghiệm | Biến số được cô lập để so sánh | Cấu hình Đối chứng 1 | Cấu hình Đối chứng 2 | Câu trả lời Khoa học rút ra |
+| :--- | :--- | :--- | :--- | :--- |
+| **Thí nghiệm A** | **Ngôn ngữ & Trình biên dịch thuần túy** (Cố định: Cùng thuật toán ChaCha20, cùng 1 luồng, cùng xử lý In-place, cùng không dùng SIMD) | `Java byte[] In-place` (1 Thread, Scalar) | `C++ DirectBuffer` (1 Thread, Scalar - `MODE_SINGLE_THREAD_SCALAR`) | Đo mức chênh lệch tốc độ thuần túy giữa **mã máy C++ (`-O3`)** và **bytecode Java trên ART** khi chạy cùng 1 công thức toán học trên 1 nhân CPU. |
+| **Thí nghiệm B** | **Cơ chế vùng nhớ ngay trên Java** (Cố định: Cùng ngôn ngữ Java, cùng thuật toán ChaCha20, cùng 1 luồng) | `Java byte[] In-place` (Managed Java Heap) | `Java DirectByteBuffer` (Đọc `FileChannel`, xử lý bằng `buffer.get/put` trong Java) | Chứng minh trên Java: Dùng `DirectByteBuffer` giảm được `Java Heap RAM` xuống ~0 MB nhưng việc gọi `buffer.get(i)/put(i)` từ Java qua ranh giới JNI từng byte lại chậm hơn truy cập con trỏ trực tiếp trong C++. |
+| **Thí nghiệm C** | **Hiệu quả của Đa luồng phần cứng (`std::thread`)** (Cố định: Cùng C++, cùng ChaCha20, cùng bật ARM NEON SIMD) | `C++ 1-Thread + ARM NEON SIMD` (`MODE_SINGLE_THREAD_SIMD`) | `C++ Multi-Thread + ARM NEON SIMD` (`MODE_MULTI_THREAD_SIMD` - tất cả nhân CPU) | Đo hệ số tăng tốc (**Speedup Factor**) khi chia các khối Counter 64-byte của ChaCha20 cho 4–8 nhân CPU xử lý song song không khóa (Lock-free). |
+| **Thí nghiệm D** | **Hiệu quả của Vector hóa Phần cứng ARM NEON SIMD** (Cố định: Cùng C++, cùng 1 luồng duy nhất) | `C++ 1-Thread Scalar` (XOR tuần tự từng byte `uint8_t`) | `C++ 1-Thread ARM NEON SIMD` (Dùng thanh ghi 128-bit `uint8x16_t` xử lý 16 bytes/lệnh) | Đo mức tăng tốc của tập lệnh vector phần cứng `<arm_neon.h>` (`vld1q_u8`, `veorq_u8`, `vst1q_u8`) so với vòng lặp vô hướng thông thường. |
+| **Thí nghiệm E** | **Đánh giá Toàn trình End-to-End I/O & Memory** | Tách bạch 3 pha: **Read I/O (`ms`)** + **Crypto Engine (`ms` & `MB/s`)** + **Write I/O (`ms`)** + **Peak Heap RAM (`+MB`)** | So sánh giữa `FileChannel` Zero-Copy và `ByteArrayOutputStream` | Chứng minh lợi ích kép ở cả khâu đọc/ghi I/O không qua Heap và khâu xử lý thuật toán. |
+
+---
+
+## 3. Cấu trúc Thư mục & Thứ tự Đọc hiểu Mã nguồn
 
 ```text
 TUPMDD/
-├── settings.gradle                     # Khai báo 2 module: ':app' và ':app_java'
-├── build.gradle                        # Cấu hình Android Gradle Plugin
-├── BAO_CAO_DO_AN_CRYPTOVAULT_LOCAL.docx# Báo cáo Word chi tiết 5 chương
+├── settings.gradle                             # Khai báo 2 module: ':app' và ':app_java'
+├── README.md                                   # Tài liệu tổng quan dự án & kiến trúc
+├── HUONG_DAN_ON_TAP_VA_DEMO_HOI_DONG.md        # Cẩm nang học kiến thức, giải thích code & hỏi đáp bảo vệ
+├── BAO_CAO_DO_AN_CRYPTOVAULT_LOCAL.docx        # Báo cáo Word học thuật 5 chương
 │
-├── app/                                # [APP 1] PHIÊN BẢN TỐI ƯU NATIVE C++ (NDK/JNI)
-│   ├── build.gradle                    # Cấu hình CMake, cờ C++17 -O3, bật R8 minifyEnabled
-│   ├── proguard-rules.pro              # Luật làm rối mã Java (R8 Obfuscation)
+├── app/                                        # [APP 1] PHIÊN BẢN TỐI ƯU NATIVE C++ (NDK/JNI)
+│   ├── build.gradle                            # Cấu hình CMake, cờ C++17 -O3, bật R8 minifyEnabled
+│   ├── proguard-rules.pro                      # Luật làm rối mã Java (R8 Obfuscation)
 │   └── src/main/
 │       ├── cpp/
-│       │   ├── CMakeLists.txt          # Cấu hình biên dịch thư viện libcryptovault_core.so
-│       │   └── crypto_engine.cpp       # [TRọng tâm] Thuật toán C++, Đa luồng, Anti-Reverse
+│       │   ├── CMakeLists.txt                  # Cấu hình biên dịch thư viện libcryptovault_core.so
+│       │   └── crypto_engine.cpp               # [TRỌNG TÂM] ChaCha20, ARM NEON SIMD, Đa luồng, 4-Layer Anti-Frida
 │       ├── java/com/cryptovault/local/
-│       │   ├── NativeVault.java        # Cầu nối JNI (Khai báo các hàm native)
-│       │   ├── FileManager.java        # Đọc/ghi file 100% Zero-Copy qua FileChannel & DirectByteBuffer
-│       │   ├── MainActivity.java       # Xác thực vân tay BiometricPrompt & điều hướng BottomNav
-│       │   ├── db/                     # Room Database (AppDatabase, HistoryDao, HistoryEntity)
-│       │   └── ui/                     # Giao diện 3 tab: HomeFragment, VaultFragment, HistoryFragment
-│       └── res/                        # Layout XML, Theme Cyber Emerald Dark
+│       │   ├── NativeVault.java                # Cầu nối JNI (Khai báo các hàm native & hằng số Mode thí nghiệm)
+│       │   ├── FileManager.java                # 100% Pure Zero-Copy I/O qua FileChannel & DirectByteBuffer
+│       │   ├── MemoryProfiler.java             # Luồng lấy mẫu Peak Java/Native Heap thực tế mỗi 2ms
+│       │   ├── MainActivity.java               # Xác thực vân tay BiometricPrompt & điều hướng BottomNav
+│       │   ├── db/                             # Room Database (AppDatabase, HistoryDao, HistoryEntity)
+│       │   └── ui/                             # Giao diện 3 tab: HomeFragment, VaultFragment, HistoryFragment
+│       └── res/                                # Layout XML, Theme Cyber Emerald Dark
 │
-└── app_java/                           # [APP 2] PHIÊN BẢN ĐỐI CHỨNG PURE JAVA
-    ├── build.gradle                    # Cấu hình thuần Java (Không có NDK/CMake)
+└── app_java/                                   # [APP 2] PHIÊN BẢN ĐỐI CHỨNG PURE JAVA
+    ├── build.gradle                            # Cấu hình thuần Java (Không có NDK/CMake)
     └── src/main/
         ├── java/com/cryptovault/local/
-        │   ├── JavaCryptoEngine.java   # [Đối chứng] Thuật toán Stream Cipher 1:1 & AES-256 trên Java
-        │   ├── FileManager.java        # Đọc/ghi file qua ByteArrayOutputStream (Java Heap)
-        │   ├── MainActivity.java       # Xác thực vân tay & điều hướng
-        │   ├── db/                     # Room Database lưu lịch sử Benchmark của bản Java
-        │   └── ui/                     # Giao diện 3 tab: HomeFragment, VaultFragment, HistoryFragment
-        └── res/                        # Layout XML, Theme Cyber Amber Dark
+        │   ├── JavaCryptoEngine.java           # [ĐỐI CHỨNG] ChaCha20 (In-place, Copy, DirectBuffer) & AES-256-GCM
+        │   ├── FileManager.java                # Đọc/ghi file qua ByteArrayOutputStream & DirectByteBuffer
+        │   ├── MemoryProfiler.java             # Luồng lấy mẫu Peak Java Heap thực tế mỗi 2ms
+        │   ├── MainActivity.java               # Xác thực vân tay & điều hướng
+        │   ├── db/                             # Room Database lưu lịch sử Benchmark của bản Java
+        │   └── ui/                             # Giao diện 3 tab: HomeFragment, VaultFragment, HistoryFragment
+        └── res/                                # Layout XML, Theme Cyber Amber Dark
 ```
-
----
-
-## 3. Phân tích Chuyên sâu Công nghệ & Logic Cốt lõi (Dùng để trả lời Vấn đáp)
-
-### 3.1. Cơ chế 100% Zero-Copy I/O & DirectByteBuffer
-
-- **File mã nguồn**: `app/src/main/java/com/cryptovault/local/FileManager.java` và `app/src/main/cpp/crypto_engine.cpp`
-- **Vấn đề nếu dùng mảng `byte[]` qua JNI**:
-  Nếu truyền `jbyteArray` từ Java xuống C++ qua `env->GetByteArrayElements()`, máy ảo JVM thường phải **sao chép (copy)** toàn bộ mảng từ Java Heap sang một vùng nhớ cố định để Garbage Collector không di chuyển mảng trong lúc C++ đang xử lý. Với file 200MB, việc copy này làm tiêu tốn gấp đôi RAM và thời gian.
-- **Cách giải quyết trong dự án**:
-  1. **Ở tầng Java (`FileManager.readFileToByteBuffer`)**:
-     - Mở `ParcelFileDescriptor` từ `Uri` để lấy `FileChannel`.
-     - Cấp phát vùng nhớ **ngoài Java Heap** bằng `ByteBuffer.allocateDirect(size)`.
-     - Đọc thẳng từ `FileChannel` vào `DirectByteBuffer`: `channel.read(directBuffer)`. **Không có bất kỳ byte nào đi qua Java Heap!**
-  2. **Ở tầng C++ (`native_encryptDirect` / `native_decryptDirect`)**:
-     - Gọi `uint8_t* dataPtr = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));`
-     - Hàm này trả về **con trỏ địa chỉ bộ nhớ vật lý trực tiếp** với độ phức tạp `O(1)` (vài nano-giây) mà không sao chép 1 byte nào.
-     - C++ biến đổi dữ liệu **In-place** (ghi đè trực tiếp tại `dataPtr[i]`).
-  3. **Khi ghi file (`FileManager.writeByteBufferToFile`)**:
-     - Dùng `FileChannel.write(directBuffer)` đẩy thẳng vùng nhớ Native xuống bộ nhớ lưu trữ.
 
 ```mermaid
 flowchart LR
-    A["Bộ nhớ Flash (File gốc)"] -->|"FileChannel.read() (Zero-Copy)"| B["DirectByteBuffer (Native RAM)"]
-    B <-->|"GetDirectBufferAddress() (In-place Pointer)"| C["C++17 Multi-Thread Engine (-O3)"]
-    B -->|"FileChannel.write() (Zero-Copy)"| D["Két sắt (.vault)"]
+    A["Bộ nhớ Flash (File gốc)"] -->|"FileChannel.read() (100% Zero-Copy)"| B["DirectByteBuffer (Native RAM)"]
+    B <-->|"GetDirectBufferAddress() + GetDirectBufferCapacity()"| C["C++17 ChaCha20 Engine (std::thread + ARM NEON SIMD)"]
+    B -->|"FileChannel.write() (validDataSize)"| D["Két sắt (.vault)"]
 ```
 
-### 3.2. Thuật toán Stream Cipher Đa luồng (`std::thread`) & Tối ưu Hóa Trình biên dịch (`-O3`)
+---
 
-- **File mã nguồn**: `app/src/main/cpp/crypto_engine.cpp`
-- **Công thức toán học của thuật toán (XOR + Dynamic Position Key + Circular Bit Shift)**:
-  Với mỗi byte dữ liệu `D[i]` tại vị trí `i` và ký tự khóa `K = PIN[i % pinLength]`:
+## 4. Phân tích Chuyên sâu 4 Trụ cột Kỹ thuật Mới
 
-```text
-1. Khóa động chống lặp mẫu (Pattern):
-   dynamicKey = K ^ (i & 0xFF)
+### 4.1. Thuật toán Mật mã dòng ChaCha20 (RFC 8439) & Khả năng Chia luồng Độc lập (Counter-based Parallelism)
+- Khác với `AES-CBC` (mỗi khối sau phải chờ khối trước mã hóa xong nên không thể chia luồng khi mã hóa) và khác với phép `XOR` đơn giản (không an toàn mật mã), **ChaCha20 (RFC 8439)** tạo ra dòng khóa 64-byte (512-bit) từ một ma trận trạng thái $4 \times 4$ từ 32-bit (`uint32_t state[16]`):
+  - 4 từ đầu (`state[0..3]`): Hằng số chuẩn `"expand 32-byte k"` (`0x61707865`, `0x3320646e`, `0x79622d32`, `0x6b206574`).
+  - 8 từ tiếp theo (`state[4..11]`): Khóa bí mật 256-bit (32 bytes) được dẫn xuất từ mã PIN qua 20 vòng trộn ARX KDF.
+  - Từ thứ 12 (`state[12]`): **Chỉ số khối 32-bit (`blockCounter`)**.
+  - 3 từ cuối (`state[13..15]`): Nonce 96-bit.
+- Nhờ có `blockCounter`, khối thứ $b$ (tại địa chỉ byte `b * 64`) hoàn toàn độc lập với khối thứ $b-1$. Do đó, C++ có thể chia tệp tin 100MB thành 8 phần cho 8 nhân CPU chạy đồng thời mà kết quả đầu ra vẫn **giống hệt đến từng bit** so với khi chạy 1 luồng trên C++ hoặc 1 luồng trên Java!
 
-2. Số bước xoay bit tuần hoàn (từ 1 đến 7 bit):
-   shiftCount = (K % 7) + 1
+### 4.2. Bằng chứng Tập lệnh Phần cứng ARM NEON SIMD (`<arm_neon.h>`)
+- Trong `app/src/main/cpp/crypto_engine.cpp`, khi biên dịch cho kiến trúc ARM (`arm64-v8a` / `armeabi-v7a`), macro `HAS_ARM_NEON` được kích hoạt và gọi trực tiếp các hàm nội tại phần cứng (Hardware Intrinsics) trên thanh ghi vector 128-bit (`uint8x16_t`):
+  ```cpp
+  uint8x16_t d0 = vld1q_u8(ptr + 0);       // Nạp 16 bytes dữ liệu vào thanh ghi NEON 128-bit
+  uint8x16_t k0 = vld1q_u8(keystream + 0); // Nạp 16 bytes dòng khóa ChaCha20
+  vst1q_u8(ptr + 0, veorq_u8(d0, k0));     // Thực hiện XOR 16 bytes trong 1 chu kỳ lệnh và ghi trả về RAM
+  ```
 
-3. Công thức Mã hóa (Encrypt):
-   temp    = D[i] ^ dynamicKey
-   C[i]    = (temp << shiftCount) | (temp >> (8 - shiftCount))   // RotateLeft 8-bit
+### 4.3. Kiểm tra An toàn Biên Bộ nhớ (DirectByteBuffer Bounds Validation)
+- Ở tầng C++ (`validateAndProcessBuffer` trong `crypto_engine.cpp`):
+  ```cpp
+  auto *dataPtr = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
+  jlong capacity = env->GetDirectBufferCapacity(buffer);
+  if (dataPtr == nullptr || capacity < static_cast<jlong>(length)) {
+      return false; // Ngăn chặn tuyệt đối lỗi đọc/ghi tràn bộ nhớ (Out-of-bounds access)
+  }
+  ```
+- Ở tầng Java (`HomeFragment.java` & `FileManager.java`):
+  Sau khi đọc từ `FileChannel` và gọi `directBuffer.flip()`, kích thước dữ liệu hợp lệ luôn được lấy qua `int validDataSize = byteBuffer.remaining();` (tức `limit`), và khi ghi ra tệp luôn khóa `buffer.limit(validLength)` trước khi `outChannel.write(buffer)`.
 
-4. Công thức Giải mã (Decrypt - Nghịch đảo hoàn toàn):
-   temp    = (C[i] >> shiftCount) | (C[i] << (8 - shiftCount))   // RotateRight 8-bit
-   D[i]    = temp ^ dynamicKey
-```
-
-- **3 kỹ thuật tối ưu tốc độ C++**:
-  1. **Tiền tính toán Bảng tra khóa (`struct KeySchedule`)**: Thay vì tính `(keyChar % 7) + 1` lặp đi lặp lại hàng trăm triệu lần trong vòng lặp (phép chia lấy dư `%` tốn nhiều chu kỳ xung nhịp CPU), C++ tính sẵn mảng `shiftCounts` một lần duy nhất trước khi vào vòng lặp.
-  2. **Chia tải Đa luồng phần cứng (`processDataMultiThreaded`)**:
-     - Gọi `std::thread::hardware_concurrency()` để lấy số nhân CPU thực tế của điện thoại (ví dụ 8 nhân).
-     - Chia mảng `dataPtr` có độ dài `N` byte thành `T` phân đoạn rời nhau (`[startIdx, endIdx)`), mỗi nhân CPU xử lý độc lập một phân đoạn trên bộ nhớ dùng chung mà không cần khóa `mutex` (Lock-free Data Parallelism).
-  3. **Cờ tối ưu hóa CMake (`-O3 -ffast-math -ftree-vectorize -funroll-loops`)**:
-     - Cho phép trình biên dịch LLVM Clang của NDK tự động mở cuộn vòng lặp (Loop Unrolling) và sử dụng thanh ghi vector 128-bit **ARM NEON SIMD** để xử lý nhiều byte trong một chu kỳ lệnh.
-
-### 3.3. Hệ thống 5 Lớp Chống Dịch Ngược (Anti-Reverse Engineering)
-
-- **File mã nguồn**: `app/src/main/cpp/CMakeLists.txt` và `app/src/main/cpp/crypto_engine.cpp`
-
-1. **Lớp 1 — Biên dịch ra mã máy Native (`.so`)**:
-   Loại bỏ hoàn toàn mã nguồn thuật toán khỏi `classes.dex`. Công cụ JADX-GUI chỉ thấy các hàm `native` rỗng trong `NativeVault.java`.
-2. **Lớp 2 — Đăng ký JNI Động (`RegisterNatives` trong `JNI_OnLoad`)**:
-   - Cách viết JNI thông thường dùng `JNIEXPORT Java_com_cryptovault_local_NativeVault_encryptDirect`. Tên hàm này bắt buộc phải nằm trong bảng `.dynsym` (Dynamic Symbol Table) để JVM tìm thấy, khiến hacker mở IDA Pro/Ghidra là tìm ra ngay hàm mã hóa.
-   - Dự án sử dụng `env->RegisterNatives(clazz, gMethods, ...)` bên trong `JNI_OnLoad` và đặt toàn bộ các hàm xử lý ở chế độ `static` nội bộ. Bảng export của file `.so` hoàn toàn không còn bất kỳ tên hàm `Java_...` nào!
-3. **Lớp 3 — Ẩn Symbol & Strip Binary trong CMake**:
-   - `set(CMAKE_CXX_VISIBILITY_PRESET hidden)` và cờ linker `-Wl,--gc-sections -Wl,--exclude-libs,ALL` cùng cờ `-s` (Strip symbols).
-4. **Lớp 4 — Mã hóa chuỗi tĩnh tại thời điểm Compile (`constexpr ObfuscatedString`)**:
-   - Template C++17 `ObfuscatedString<N, Key>` dùng từ khóa `constexpr` để mã hóa XOR toàn bộ chuỗi nhạy cảm (`"/proc/self/status"`, `"TracerPid:"`, `"/proc/self/maps"`, `"frida"`, `"com/cryptovault/local/NativeVault"`) ngay lúc biên dịch. Khi hacker chạy lệnh `strings libcryptovault_core.so`, các chuỗi này hoàn toàn không tồn tại dưới dạng văn bản thuần.
-5. **Lớp 5 — Phát hiện Debugger & Công cụ Hook động lúc chạy (`checkDebuggerAndHooks()`)**:
-   - **Anti-Debug**: Đọc `/proc/self/status` kiểm tra trường `TracerPid`. Nếu `TracerPid != 0` (có tiến trình `gdb`, `lldb`, `IDA` đang đính kèm debug), tầng C++ lập tức từ chối thực thi và báo động lên giao diện.
-   - **Anti-Frida**: Quét bản đồ bộ nhớ `/proc/self/maps` của tiến trình để phát hiện chuỗi thư viện chèn động (`frida-agent`, `frida-gadget`).
+### 4.4. Hệ thống Chống Dịch Ngược & Anti-Frida 4 Tầng
+1. **Ẩn danh sách hàm JNI (`RegisterNatives` trong `JNI_OnLoad`) + `-fvisibility=hidden` + Strip (`-s`)**: Xóa sạch các symbol `Java_com_cryptovault_...` khỏi bảng `.dynsym`.
+2. **Mã hóa chuỗi tại thời điểm biên dịch (`constexpr ObfuscatedString`)**: Toàn bộ đường dẫn hệ thống và chữ ký nhận diện bị mã hóa XOR ngay lúc compile.
+3. **4 tầng phát hiện Debugger & Dynamic Hooking (`checkDebuggerAndHooks()`)**:
+   - **Tầng 1**: Đọc `/proc/self/status` kiểm tra `TracerPid != 0` (phát hiện `gdb`, `lldb`, `IDA Pro`).
+   - **Tầng 2**: Quét `/proc/self/maps` tìm các vùng nhớ chứa `frida`, `gadget`, `xposed`, `substrate`.
+   - **Tầng 3**: Duyệt toàn bộ thư mục `/proc/self/task/<tid>/comm` để bắt tên luồng đặc trưng của Frida (`gum-js-loop`, `pool-frida`) ngay cả khi kẻ tấn công đã đổi tên file `.so`.
+   - **Tầng 4**: Quét bảng kết nối mạng `/proc/net/tcp` tìm cổng mặc định của `frida-server` (`27042` -> `:69A2` ở dạng Hex).
 
 ---
 
-## 4. Kịch bản Thuyết trình & Demo Bảo vệ Đồ án (Step-by-Step)
-
-Khi đứng trước hội đồng bảo vệ, bạn hãy trình bày theo **3 phần thực nghiệm (khoảng 7–10 phút)** sau đây để đạt điểm tối đa:
-
-### Phần Demo 1: Giới thiệu kiến trúc 2 App đối chứng trên Máy ảo (2 phút)
-1. Mở máy ảo Android đã cài sẵn cả 2 ứng dụng:
-   - **CryptoVault Java** (Giao diện màu Cam - `JVM / ART - DEX EXPOSED`).
-   - **CryptoVault Local** (Giao diện màu Xanh Ngọc - `NDK C++ -O3 - PROTECTED • N CORES`).
-2. Mở ứng dụng, đi qua màn hình xác thực sinh trắc học **BiometricPrompt**.
-3. Chỉ vào thẻ **Trạng thái Anti-Reverse & Phần cứng** ở đầu màn hình bản Native C++: Giải thích rằng tầng C++ đã tự động kiểm tra `TracerPid` & `/proc/self/maps` (báo `PROTECTED`) và nhận diện số nhân CPU phần cứng (`N CORES`) để sẵn sàng chạy đa luồng `std::thread`.
-
-### Phần Demo 2: Thực nghiệm So sánh Tốc độ & RAM với File Dữ liệu lớn (3–4 phút)
-1. **Bước 1 — Chạy trên App Pure Java (`CryptoVault Java`)**:
-   - Chọn một tệp tin lớn (ví dụ file video/zip từ **30MB – 100MB**).
-   - Chọn chế độ **`Stream Cipher (1:1 với C++)`** (để so sánh công bằng cùng một thuật toán toán học với C++), nhập mã PIN `1234`, bấm **`MÃ HÓA JAVA`**.
-   - Chỉ cho hội đồng xem **3 thẻ chỉ số Live Profiler**:
-     - Thời gian thuật toán Java tốn hàng trăm `ms` đến vài giây.
-     - Tốc độ xử lý (`MB/s`) thấp do chạy đơn luồng trên máy ảo.
-     - Đặc biệt chú ý thẻ **`JAVA HEAP RAM`**: Tăng vọt lên gấp 2 lần dung lượng file (ví dụ file 50MB làm Java Heap tăng `+100 MB` do phải giữ cả mảng `inputData` và mảng `output` mới trên Heap).
-2. **Bước 2 — Chạy cùng File đó trên App Native C++ (`CryptoVault Local`)**:
-   - Mở App Native C++, chọn đúng file lớn đó, nhập mã PIN `1234`, bấm **`MÃ HÓA C++`**.
-   - Chỉ cho hội đồng xem kết quả trên **3 thẻ chỉ số Live Profiler**:
-     - Thời gian thuật toán C++ giảm xuống chỉ còn vài mili-giây đến vài chục mili-giây (**tốc độ `MB/s` nhanh gấp nhiều lần** bản Java nhờ đa luồng `std::thread` và cờ `-O3`).
-     - Thẻ **`JAVA HEAP RAM`**: Hiển thị **`+0.0 MB`** (hoặc xấp xỉ `0 MB`) vì toàn bộ quá trình đọc `FileChannel`, mã hóa In-place và ghi file đều diễn ra trên `DirectByteBuffer` ngoài Java Heap (**100% Zero-Copy**).
-3. **Bước 3 — Kiểm chứng tính đúng đắn của dữ liệu (Tab Két sắt & Giải mã)**:
-   - Chuyển sang tab **Két sắt**: Xem file `.vault` vừa tạo, bấm xem thông tin chi tiết.
-   - Quay lại tab **Mã hóa**, chọn file `.vault` đó và bấm **`GIẢI MÃ C++`**: File được khôi phục nguyên vẹn về định dạng gốc (`decrypted_<tên_file_gốc>`).
-   - Chuyển sang tab **Lịch sử**: Cho hội đồng xem bảng thống kê lưu trong **Room Database** với tốc độ trung bình `MB/s`, thời gian từng pha (`Algo | I/O | Tổng | RAM`).
-
-### Phần Demo 3: Thực nghiệm Dịch ngược APK trên JADX-GUI (3 phút)
-1. Mở song song **2 cửa sổ JADX-GUI**:
-   - **Cửa sổ Phải (`app_java-debug.apk`)**: Mở `Source code -> com.cryptovault.local -> JavaCryptoEngine`.
-     - Chỉ rõ cho hội đồng thấy toàn bộ công thức XOR, xoay bit, hàm băm `SHA-256` và `AES/CBC/PKCS5Padding` bị lộ nguyên vẹn 100%.
-   - **Cửa sổ Trái (`app-debug.apk`)**: Mở `Source code -> com.cryptovault.local -> NativeVault`.
-     - Chỉ rõ class `NativeVault` chỉ có 4 dòng khai báo `public static native ...` rỗng.
-     - Mở tiếp `Resources -> lib -> arm64-v8a -> libcryptovault_core.so`: Chỉ ra rằng thuật toán đã nằm trong mã máy nhị phân ELF, đồng thời nhờ kỹ thuật `RegisterNatives` trong `JNI_OnLoad` và `ObfuscatedString`, ngay cả khi dùng IDA Pro hay lệnh `strings` cũng không thấy tên hàm `Java_...` hay các chuỗi nhạy cảm.
-
----
-
-## 5. Bộ Câu hỏi Phản biện Thường gặp từ Giảng viên & Cách trả lời Ghi điểm
-
-**Câu 1: Tại sao dùng JNI/NDK truyền dữ liệu lớn mà không bị tốn chi phí copy qua ranh giới Java - C++?**
-> **Trả lời**: Nếu dùng mảng `byte[]` (`jbyteArray`), JNI sẽ phải copy dữ liệu từ Java Heap sang Native. Nhưng nhóm em sử dụng **`DirectByteBuffer` (`ByteBuffer.allocateDirect`)** kết hợp với **`FileChannel`** để đọc dữ liệu từ ổ đĩa thẳng vào vùng nhớ Native ngoài Java Heap. Khi xuống C++, hàm `env->GetDirectBufferAddress(buffer)` chỉ lấy địa chỉ con trỏ `uint8_t*` trỏ thẳng tới vùng nhớ đó và sửa dữ liệu trực tiếp tại chỗ (**In-place**). Do đó chi phí copy qua JNI bằng **0 (Zero-Copy)**.
-
-**Câu 2: Làm sao đảm bảo phép so sánh tốc độ giữa App Java và App C++ là công bằng?**
-> **Trả lời**: Nhóm em đã cài đặt chế độ **`Stream Cipher (1:1 với C++)`** bên trong `JavaCryptoEngine.java` sử dụng cùng một công thức toán học (`XOR` với `dynamicKey = keyChar ^ (i & 0xFF)` và xoay bit tuần hoàn `(keyChar % 7) + 1`) giống hệt 100% với hàm trong `crypto_engine.cpp`. Thậm chí file mã hóa ở App Java có thể đem sang App C++ giải mã thành công. Nhờ đó, sự chênh lệch tốc độ đo được phản ánh chính xác ưu thế của **C++ Multi-threading (`std::thread`), tiền tính toán `KeySchedule`, cờ tối ưu `-O3` và Zero-Copy** so với **Java Single-thread trên Managed Heap**.
-
-**Câu 3: Nếu hacker không dùng JADX mà lấy file `libcryptovault_core.so` bỏ vào IDA Pro hoặc Ghidra thì nhóm em chống bằng cách nào?**
-> **Trả lời**: Nhóm em đã triển khai 4 lớp bảo vệ chuyên sâu cho file `.so`:
-> 1. Ẩn toàn bộ symbol nội bộ bằng `-fvisibility=hidden` và strip symbol (`-s`).
-> 2. Không dùng tên hàm tĩnh `Java_com_cryptovault_...` mà dùng **`RegisterNatives` trong `JNI_OnLoad`**, khiến bảng `.dynsym` không có tên hàm gợi ý cho hacker.
-> 3. Dùng template C++17 **`constexpr ObfuscatedString`** để mã hóa các chuỗi tĩnh ngay tại lúc compile, chống công cụ quét chuỗi `strings`.
-> 4. Tích hợp **`checkDebuggerAndHooks()`** đọc `/proc/self/status` (`TracerPid`) để phát hiện Debugger (IDA/GDB/LLDB) và quét `/proc/self/maps` để phát hiện công cụ hook động **Frida**.
-
----
-
-## 6. Hướng dẫn Build nhanh bằng Dòng lệnh
+## 5. Hướng dẫn Build & Kiểm thử Nhanh
 
 - **Build cả 2 APK Debug**:
   ```powershell
   .\gradlew.bat :app:assembleDebug :app_java:assembleDebug
   ```
-- **Vị trí 2 file APK xuất ra**:
+- **Đường dẫn 2 file APK**:
   - Bản Native C++: `app/build/outputs/apk/debug/app-debug.apk`
   - Bản Pure Java: `app_java/build/outputs/apk/debug/app_java-debug.apk`
+- **Tài liệu ôn tập để thuyết trình và trả lời phản biện hội đồng**: Xem chi tiết tại file [`HUONG_DAN_ON_TAP_VA_DEMO_HOI_DONG.md`](HUONG_DAN_ON_TAP_VA_DEMO_HOI_DONG.md).

@@ -1,17 +1,16 @@
 package com.cryptovault.local;
 
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.util.Locale;
@@ -19,97 +18,57 @@ import java.util.Locale;
 public class FileManager {
 
     /**
-     * Đọc toàn bộ nội dung file từ Uri vào mảng byte (Dùng cho Pure Java).
-     * Đưa toàn bộ dữ liệu lên Java Heap (byte[]), dễ gây áp lực lên Garbage Collector và OOM với file lớn.
-     */
-    public static byte[] readFileToByteArray(Context context, Uri uri) throws IOException {
-        try (InputStream inputStream = context.getContentResolver().openInputStream(uri)) {
-            if (inputStream == null) {
-                throw new IOException("Không thể mở file.");
-            }
-
-            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-            int nRead;
-            byte[] data = new byte[16384]; // Chunk 16KB
-
-            while ((nRead = inputStream.read(data, 0, data.length)) != -1) {
-                buffer.write(data, 0, nRead);
-            }
-
-            buffer.flush();
-            return buffer.toByteArray();
-        }
-    }
-
-    /**
      * CHUẨN 100% ZERO-COPY I/O (DirectByteBuffer + FileChannel):
-     * Đọc trực tiếp dữ liệu từ FileDescriptor qua FileChannel thẳng vào vùng nhớ Native (DirectByteBuffer)
-     * mà KHÔNG cấp phát bất kỳ mảng byte[] trung gian nào trên Java Heap.
+     * Đọc trực tiếp dữ liệu từ FileChannel của hệ điều hành thẳng vào vùng nhớ Native (DirectByteBuffer).
+     * Đã loại bỏ hoàn toàn mọi nhánh fallback sử dụng mảng byte[] trung gian trên Java Heap.
      */
     public static ByteBuffer readFileToByteBuffer(Context context, Uri uri) throws IOException {
         try (ParcelFileDescriptor pfd = context.getContentResolver().openFileDescriptor(uri, "r")) {
-            if (pfd != null && pfd.getStatSize() > 0) {
-                long fileSize = pfd.getStatSize();
-                if (fileSize > Integer.MAX_VALUE) {
-                    throw new IOException("Kích thước file vượt quá giới hạn Buffer đơn (2GB).");
+            if (pfd == null) {
+                throw new IOException("ContentResolver trả về ParcelFileDescriptor null.");
+            }
+            try (FileInputStream fis = new FileInputStream(pfd.getFileDescriptor());
+                 FileChannel channel = fis.getChannel()) {
+
+                long fileSize = channel.size();
+                if (fileSize <= 0) {
+                    fileSize = pfd.getStatSize();
                 }
-                int size = (int) fileSize;
-                ByteBuffer directBuffer = ByteBuffer.allocateDirect(size);
-                try (FileInputStream fis = new FileInputStream(pfd.getFileDescriptor());
-                     FileChannel channel = fis.getChannel()) {
-                    while (directBuffer.hasRemaining()) {
-                        int read = channel.read(directBuffer);
-                        if (read == -1) break;
+                if (fileSize <= 0) {
+                    fileSize = getFileSize(context, uri);
+                }
+                if (fileSize <= 0) {
+                    throw new IOException("Tệp tin rỗng hoặc không xác định được kích thước FileChannel.");
+                }
+                if (fileSize > Integer.MAX_VALUE) {
+                    throw new IOException("Kích thước tệp vượt quá giới hạn DirectByteBuffer đơn (2GB).");
+                }
+
+                int exactSize = (int) fileSize;
+                ByteBuffer directBuffer = ByteBuffer.allocateDirect(exactSize);
+                while (directBuffer.hasRemaining()) {
+                    int bytesRead = channel.read(directBuffer);
+                    if (bytesRead == -1) {
+                        break;
                     }
                 }
+                // Đặt limit = số byte thực tế đã đọc và đưa position về 0
                 directBuffer.flip();
                 return directBuffer;
             }
-        } catch (Exception ignored) {
-            // Fallback nếu URI provider không hỗ trợ openFileDescriptor hoặc getStatSize()
-        }
-
-        // Fallback cho các ContentProvider đặc biệt không trả về statSize
-        long queriedSize = getFileSize(context, uri);
-        if (queriedSize > 0 && queriedSize <= Integer.MAX_VALUE) {
-            ByteBuffer directBuffer = ByteBuffer.allocateDirect((int) queriedSize);
-            try (InputStream is = context.getContentResolver().openInputStream(uri)) {
-                if (is == null) throw new IOException("Không thể mở file.");
-                byte[] chunk = new byte[65536]; // Chỉ dùng buffer tĩnh 64KB
-                int nRead;
-                while ((nRead = is.read(chunk)) != -1) {
-                    directBuffer.put(chunk, 0, nRead);
-                }
-            }
-            directBuffer.flip();
-            return directBuffer;
-        }
-
-        // Fallback cuối cùng nếu không biết trước kích thước file
-        byte[] resultBytes = readFileToByteArray(context, uri);
-        ByteBuffer byteBuffer = ByteBuffer.allocateDirect(resultBytes.length);
-        byteBuffer.put(resultBytes);
-        byteBuffer.flip();
-        return byteBuffer;
-    }
-
-    /**
-     * Ghi mảng byte ra file (Dùng cho Pure Java).
-     */
-    public static void writeByteArrayToFile(byte[] data, File outputFile) throws IOException {
-        try (FileOutputStream fos = new FileOutputStream(outputFile)) {
-            fos.write(data);
-            fos.flush();
         }
     }
 
     /**
      * CHUẨN 100% ZERO-COPY WRITE (DirectByteBuffer + FileChannel):
-     * Ghi thẳng từ vùng nhớ Native (DirectByteBuffer) xuống ổ đĩa thông qua FileChannel
-     * mà KHÔNG cần copy ngược ra mảng byte[] trên Java Heap.
+     * Ghi chính xác vùng dữ liệu hợp lệ [0 .. limit) từ DirectByteBuffer xuống ổ đĩa qua FileChannel.
      */
-    public static void writeByteBufferToFile(ByteBuffer buffer, File outputFile) throws IOException {
+    public static void writeByteBufferToFile(ByteBuffer buffer, int validLength, File outputFile) throws IOException {
+        if (validLength < 0 || validLength > buffer.capacity()) {
+            throw new IllegalArgumentException("Độ dài ghi không hợp lệ so với dung lượng DirectByteBuffer.");
+        }
         buffer.position(0);
+        buffer.limit(validLength);
         try (FileOutputStream fos = new FileOutputStream(outputFile);
              FileChannel outChannel = fos.getChannel()) {
             while (buffer.hasRemaining()) {
@@ -151,6 +110,12 @@ public class FileManager {
                 }
             } catch (Exception ignored) {
             }
+            try (AssetFileDescriptor afd = context.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+                if (afd != null && afd.getLength() > 0) {
+                    return afd.getLength();
+                }
+            } catch (Exception ignored) {
+            }
         } else if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
             return new File(uri.getPath()).length();
         }
@@ -168,9 +133,6 @@ public class FileManager {
         return String.format(Locale.US, "%.2f GB", gb);
     }
 
-    /**
-     * Khôi phục đúng tên file gốc khi giải mã (tránh lỗi luôn nối _dec.bin làm hỏng định dạng file).
-     */
     public static String resolveOutputFileName(String inputFileName, boolean isEncrypt) {
         if (isEncrypt) {
             if (inputFileName.endsWith(".vault")) {

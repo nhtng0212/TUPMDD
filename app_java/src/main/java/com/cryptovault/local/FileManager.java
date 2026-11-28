@@ -1,23 +1,26 @@
 package com.cryptovault.local;
 
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.util.Locale;
 
 public class FileManager {
 
     /**
-     * Đọc toàn bộ nội dung file từ Uri vào mảng byte trên Java Heap.
-     * Lưu ý: Cách này đưa toàn bộ file vào bộ nhớ Managed Heap (byte[])
-     * để làm rõ nút thắt cổ chai về memory (OOM, GC Pause) khi xử lý bằng Pure Java so với Native C++.
+     * Đọc toàn bộ nội dung file từ Uri vào mảng byte[] trên Java Managed Heap.
      */
     public static byte[] readFileToByteArray(Context context, Uri uri) throws IOException {
         try (InputStream inputStream = context.getContentResolver().openInputStream(uri)) {
@@ -27,7 +30,7 @@ public class FileManager {
 
             ByteArrayOutputStream buffer = new ByteArrayOutputStream();
             int nRead;
-            byte[] data = new byte[16384]; // Chunk 16KB
+            byte[] data = new byte[16384];
 
             while ((nRead = inputStream.read(data, 0, data.length)) != -1) {
                 buffer.write(data, 0, nRead);
@@ -39,12 +42,51 @@ public class FileManager {
     }
 
     /**
-     * Ghi mảng byte ra file.
+     * Đọc trực tiếp file qua FileChannel vào DirectByteBuffer (Dùng cho Thí nghiệm B trên App Java:
+     * So sánh Java byte[] vs Java DirectByteBuffer).
      */
+    public static ByteBuffer readFileToDirectByteBuffer(Context context, Uri uri) throws IOException {
+        try (ParcelFileDescriptor pfd = context.getContentResolver().openFileDescriptor(uri, "r")) {
+            if (pfd == null) {
+                throw new IOException("Không thể mở FileDescriptor.");
+            }
+            try (FileInputStream fis = new FileInputStream(pfd.getFileDescriptor());
+                 FileChannel channel = fis.getChannel()) {
+                long fileSize = channel.size();
+                if (fileSize <= 0) fileSize = pfd.getStatSize();
+                if (fileSize <= 0) fileSize = getFileSize(context, uri);
+                if (fileSize <= 0 || fileSize > Integer.MAX_VALUE) {
+                    throw new IOException("Kích thước tệp không hợp lệ.");
+                }
+                ByteBuffer directBuffer = ByteBuffer.allocateDirect((int) fileSize);
+                while (directBuffer.hasRemaining()) {
+                    if (channel.read(directBuffer) == -1) break;
+                }
+                directBuffer.flip();
+                return directBuffer;
+            }
+        }
+    }
+
     public static void writeByteArrayToFile(byte[] data, File outputFile) throws IOException {
         try (FileOutputStream fos = new FileOutputStream(outputFile)) {
             fos.write(data);
             fos.flush();
+        }
+    }
+
+    public static void writeByteBufferToFile(ByteBuffer buffer, int validLength, File outputFile) throws IOException {
+        if (validLength < 0 || validLength > buffer.capacity()) {
+            throw new IllegalArgumentException("Độ dài ghi vượt quá dung lượng DirectByteBuffer.");
+        }
+        buffer.position(0);
+        buffer.limit(validLength);
+        try (FileOutputStream fos = new FileOutputStream(outputFile);
+             FileChannel outChannel = fos.getChannel()) {
+            while (buffer.hasRemaining()) {
+                outChannel.write(buffer);
+            }
+            outChannel.force(true);
         }
     }
 
@@ -77,6 +119,12 @@ public class FileManager {
                     if (sizeIndex != -1 && !cursor.isNull(sizeIndex)) {
                         return cursor.getLong(sizeIndex);
                     }
+                }
+            } catch (Exception ignored) {
+            }
+            try (AssetFileDescriptor afd = context.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+                if (afd != null && afd.getLength() > 0) {
+                    return afd.getLength();
                 }
             } catch (Exception ignored) {
             }
